@@ -45,7 +45,8 @@ function StoredImage({ id, fit = 'cover' }: { id: string; fit?: 'cover' | 'conta
 
 /**
  * The item's photos and documents, on its screen (nothing when it has none). Same as the web's.
- * Select (2 or more) picks several to share at once (user's request, 2026-11-09).
+ * Select (2 or more) picks several to share at once (user's request, 2026-11-09); a long press on
+ * one starts selecting with it (2026-12-26).
  */
 export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) {
   const c = useColors()
@@ -55,17 +56,21 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
   // null = not selecting; otherwise the picked attachment ids.
   const [picked, setPicked] = useState<string[] | null>(null)
   const [sharing, setSharing] = useState(false)
+  const [failed, setFailed] = useState(false)
   if (!data?.length) return null
   const { images, files } = splitMedia(data)
   const toggle = (aid: string) => setPicked((p) => (p ? (p.includes(aid) ? p.filter((x) => x !== aid) : [...p, aid]) : p))
+  // Set while selecting too: a Pressable whose onLongPress is gone takes the finger lifting as a tap (see FeedRow).
+  const longPress = (aid: string) => (data.length < 2 ? undefined : () => (picked ? toggle(aid) : setPicked([aid])))
   const share = async () => {
     if (!picked?.length) return
     setSharing(true)
+    setFailed(false)
     try {
       await shareAttachments(data.filter((a) => picked.includes(a.id)))
       setPicked(null)
     } catch {
-      // cancelled or offline: stay in Select
+      setFailed(true) // stay in Select, to try again (closing the share sheet isn't an error)
     } finally {
       setSharing(false)
     }
@@ -91,6 +96,7 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
                 <Pressable
                   key={a.id}
                   onPress={() => (picked ? toggle(a.id) : setOpen(i))}
+                  onLongPress={longPress(a.id)}
                   style={[
                     styles.thumb,
                     { width: size, height: size, borderColor: on ? c.accent : c.border, backgroundColor: c.surface2 },
@@ -116,6 +122,7 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
           <Pressable
             key={a.id}
             onPress={() => toggle(a.id)}
+            onLongPress={longPress(a.id)}
             style={[styles.file, { borderColor: picked.includes(a.id) ? c.accent : c.border, backgroundColor: picked.includes(a.id) ? c.accentSoft : c.surface }]}
             accessibilityRole="checkbox"
             accessibilityState={{ checked: picked.includes(a.id) }}>
@@ -125,13 +132,13 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
             </Text>
           </Pressable>
         ) : (
-          <FileRow key={a.id} attachment={a} />
+          <FileRow key={a.id} attachment={a} onLongPress={longPress(a.id)} />
         ),
       )}
       {picked && (
         <View style={styles.selectBar}>
           <Text style={{ color: c.text, fontWeight: '600', flex: 1 }}>{t('select.count', { count: picked.length })}</Text>
-          <Pressable onPress={() => setPicked(null)} hitSlop={8} accessibilityRole="button">
+          <Pressable onPress={() => (setPicked(null), setFailed(false))} hitSlop={8} accessibilityRole="button">
             <Text style={{ color: c.muted }}>{t('common.cancel')}</Text>
           </Pressable>
           <Pressable
@@ -144,12 +151,23 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
           </Pressable>
         </View>
       )}
+      {failed && <Text style={{ color: c.danger }}>{t('common.error')}</Text>}
       <Viewer images={images} index={open} onClose={() => setOpen(null)} />
     </View>
   )
 }
 
-function FileRow({ attachment: a, removed, onToggle }: { attachment: Attachment; removed?: boolean; onToggle?: () => void }) {
+function FileRow({
+  attachment: a,
+  removed,
+  onToggle,
+  onLongPress,
+}: {
+  attachment: Attachment
+  removed?: boolean
+  onToggle?: () => void
+  onLongPress?: () => void
+}) {
   const c = useColors()
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
@@ -168,6 +186,7 @@ function FileRow({ attachment: a, removed, onToggle }: { attachment: Attachment;
     <View style={styles.fileRow}>
       <Pressable
         onPress={() => void open()}
+        onLongPress={onLongPress}
         disabled={busy || removed}
         style={[styles.file, { borderColor: c.border, backgroundColor: c.surface }]}
         accessibilityRole="button"

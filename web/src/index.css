@@ -3892,6 +3892,18 @@ html[dir='rtl'] :is(.calendar, .day-swipe).slide-from-prev {
 }
 
 /* Media: Select several to share (2026-11-09). */
+/* A long press selects (2026-12-26): not the browser's picture menu, drag or text selection. */
+button.media-thumb,
+button.media-file {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+button.media-thumb img {
+  pointer-events: none;
+}
+
 .media-head {
   display: flex;
   align-items: center;

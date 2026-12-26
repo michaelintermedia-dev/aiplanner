@@ -1,7 +1,7 @@
 import { t } from '@shared/i18n'
 import { DOCUMENT_ACCEPT, formatSize, isImageName, mediaProblem, photoName, splitMedia } from '@shared/media'
 import type { Attachment, ItemType } from '@shared/types'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import {
   IoArrowUndoOutline,
   IoAttachOutline,
@@ -23,6 +23,7 @@ import { createPortal } from 'react-dom'
 import { api } from '../api/endpoints'
 import { saveBlob, shrinkImage, useAttachments, usePictureUrl, type PendingMedia, shareAttachment, shareAttachments } from '../lib/media'
 import { useIsPhone } from '../lib/useIsPhone'
+import { useLongPress } from '../lib/useLongPress'
 
 /** A stored picture (fetched once per session). */
 function StoredImage({ id, alt }: { id: string; alt: string }) {
@@ -31,9 +32,15 @@ function StoredImage({ id, alt }: { id: string; alt: string }) {
   return url ? <img src={url} alt={alt} /> : <span className="media-loading" />
 }
 
+/** A button that also takes a long press (touch), like a feed row. */
+function PressButton({ onLongPress, ...props }: ComponentProps<'button'> & { onLongPress?: () => void }) {
+  return <button type="button" {...props} {...useLongPress(onLongPress)} />
+}
+
 /**
  * The item's photos and documents, on its page (nothing when it has none). Select (2 or more)
- * picks several to share at once (user's request, 2026-11-09; same as the app).
+ * picks several to share at once (user's request, 2026-11-09; same as the app); a long press on
+ * one starts selecting with it (2026-12-26).
  */
 export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) {
   const { data } = useAttachments(itemType, id)
@@ -41,15 +48,21 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
   // null = not selecting; otherwise the picked attachment ids.
   const [picked, setPicked] = useState<string[] | null>(null)
   const [sharing, setSharing] = useState(false)
+  const [failed, setFailed] = useState(false)
   if (!data?.length) return null
   const { images, files } = splitMedia(data)
   const toggle = (aid: string) => setPicked((p) => (p ? (p.includes(aid) ? p.filter((x) => x !== aid) : [...p, aid]) : p))
+  // Always set while there's something to select: it also keeps the browser's own long-press menu away.
+  const longPress = (aid: string) => (data.length < 2 ? undefined : () => (picked ? toggle(aid) : setPicked([aid])))
   const share = async () => {
     if (!picked?.length) return
     setSharing(true)
+    setFailed(false)
     try {
       await shareAttachments(data.filter((a) => picked.includes(a.id)))
       setPicked(null)
+    } catch {
+      setFailed(true) // stay in Select, to try again
     } finally {
       setSharing(false)
     }
@@ -72,32 +85,37 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
           {images.map((a, i) => {
             const on = picked?.includes(a.id) ?? false
             return (
-              <button
+              <PressButton
                 key={a.id}
-                type="button"
                 className={`media-thumb${on ? ' picked' : ''}`}
+                onLongPress={longPress(a.id)}
                 onClick={() => (picked ? toggle(a.id) : setOpen(i))}
                 aria-pressed={picked ? on : undefined}
                 aria-label={picked ? t('select.item', { title: a.fileName }) : t('media.open', { name: a.fileName })}
                 title={a.description ?? undefined}>
                 <StoredImage id={a.id} alt={a.description ?? a.fileName} />
                 {picked && <span className="media-check">{on ? <IoCheckmarkCircle aria-hidden /> : <IoEllipseOutline aria-hidden />}</span>}
-              </button>
+              </PressButton>
             )
           })}
         </div>
       )}
-      {files.length > 0 && <FileList files={files} picked={picked ?? undefined} onPick={toggle} />}
+      {files.length > 0 && <FileList files={files} picked={picked ?? undefined} onPick={toggle} longPress={longPress} />}
       {picked && (
         <div className="media-select-bar" role="toolbar" aria-label={t('select.bar')}>
           <span>{t('select.count', { count: picked.length })}</span>
-          <button type="button" className="link" onClick={() => setPicked(null)}>
+          <button type="button" className="link" onClick={() => (setPicked(null), setFailed(false))}>
             {t('common.cancel')}
           </button>
           <button type="button" className="primary" disabled={!picked.length || sharing} onClick={() => void share()}>
             <IoShareSocialOutline aria-hidden /> {t('media.share')}
           </button>
         </div>
+      )}
+      {failed && (
+        <p className="error" role="alert">
+          {t('common.error')}
+        </p>
       )}
       {open !== null && <Lightbox images={images} index={open} onIndex={setOpen} onClose={() => setOpen(null)} />}
     </section>
@@ -110,6 +128,7 @@ function FileList({
   onToggle,
   picked,
   onPick,
+  longPress,
 }: {
   files: Attachment[]
   removed?: string[]
@@ -117,6 +136,7 @@ function FileList({
   /** Selecting (to share several): a click picks the file instead of downloading it. */
   picked?: string[]
   onPick?: (id: string) => void
+  longPress?: (id: string) => (() => void) | undefined
 }) {
   const [error, setError] = useState<string | null>(null)
   const download = async (a: Attachment) => {
@@ -135,9 +155,9 @@ function FileList({
           const on = picked?.includes(a.id) ?? false
           return (
             <li key={a.id} className={gone ? 'removed' : undefined}>
-              <button
-                type="button"
+              <PressButton
                 className={`media-file${on ? ' picked' : ''}`}
+                onLongPress={longPress?.(a.id)}
                 onClick={() => (picked && onPick ? onPick(a.id) : void download(a))}
                 aria-pressed={picked ? on : undefined}
                 disabled={gone}>
@@ -147,7 +167,7 @@ function FileList({
                   {a.description && <span className="media-description">{a.description}</span>}
                 </span>
                 <span className="muted small">{gone ? t('media.willBeRemoved') : formatSize(a.sizeBytes)}</span>
-              </button>
+              </PressButton>
               {onToggle && <RemoveToggle removed={!!gone} onClick={() => onToggle(a.id)} />}
             </li>
           )

@@ -1,6 +1,6 @@
 import { IoRepeat } from 'react-icons/io5'
 import { useQuery } from '@tanstack/react-query'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router'
 import { calendarApi } from '../api/endpoints'
 import type { CalendarItem, CalendarView } from '@shared/types'
@@ -11,17 +11,26 @@ import { eventPassed } from '@shared/feed'
 import { dateKey, formatDateKey, formatTime, todayKey } from '@shared/dates'
 import { t } from '@shared/i18n'
 import { useFirstDayOfWeek } from '../lib/weekStart'
+import { onTabReselect } from '../lib/tabs'
+import { useNow } from '../lib/useNow'
 import { useSwipeNav } from '../lib/useSwipeNav'
 
 export function CalendarPage() {
   // Weeks are laid out from the chosen first day: re-render when it changes.
   useFirstDayOfWeek()
   const { zone } = useAuth()
+  // A day picked by hand counts only on the day it was picked: left open overnight, the calendar
+  // moves on to the new today (it showed yesterday - bug fix 2026-12-26). useNow re-renders it.
+  useNow()
   const today = todayKey(zone.timeZone)
   // Month only (user's call, 2026-11-09; same as the app): a single day is the Today page.
   const view = 'month' as CalendarView
   // The selected day (a click on a day, like the app's tap): its items are listed under the month.
-  const [anchor, setAnchor] = useState(today)
+  const [picked, setPicked] = useState<{ day: string; on: string } | null>(null)
+  const anchor = picked?.on === today ? picked.day : today
+  const setAnchor = (day: string) => setPicked({ day, on: today })
+  // The Calendar tab again: back to today (like the Today tab).
+  useEffect(() => onTabReselect('/calendar', () => setPicked(null)), [])
 
   const { data, error } = useQuery({
     queryKey: ['calendar', view, anchor],
@@ -40,11 +49,10 @@ export function CalendarPage() {
 
   const title = periodTitle(view, anchor, zone.locale)
   // Like the app: a new month selects today when it's this month, else the day the step lands on.
-  const move = (direction: 1 | -1) =>
-    setAnchor((a) => {
-      const next = stepPeriod(view, a, direction)
-      return next.slice(0, 7) === today.slice(0, 7) ? today : next
-    })
+  const move = (direction: 1 | -1) => {
+    const next = stepPeriod(view, anchor, direction)
+    setAnchor(next.slice(0, 7) === today.slice(0, 7) ? today : next)
+  }
   const selectedItems = itemsByDay.get(anchor) ?? []
   const itemLink = (item: CalendarItem) =>
     // One date of a repeating event: open it at that date (Skip is there).

@@ -4,8 +4,8 @@ import { dateKey, formatDateKey, formatTime, todayKey } from '@shared/dates'
 import { eventPassed } from '@shared/feed'
 import type { CalendarItem, CalendarView } from '@shared/types'
 import { useQuery } from '@tanstack/react-query'
-import { router } from 'expo-router'
-import { useMemo, useState } from 'react'
+import { router, useNavigation } from 'expo-router'
+import { useEffect, useMemo, useState } from 'react'
 import { Pressable, StyleSheet, Text, View, I18nManager } from 'react-native'
 import { GestureDetector } from 'react-native-gesture-handler'
 import Animated from 'react-native-reanimated'
@@ -17,6 +17,7 @@ import { Row } from '@/components/ui'
 import { useColors, type Colors } from '@/theme'
 import { t } from '@shared/i18n'
 import { useFirstDayOfWeek } from '@/lib/weekStart'
+import { useNow } from '@/lib/useNow'
 import { useSwipeNav } from '@/lib/useSwipeNav'
 
 const isClosed = (item: CalendarItem) => item.status === 'Completed' || item.status === 'Cancelled'
@@ -37,10 +38,18 @@ export default function CalendarScreen() {
   useFirstDayOfWeek()
   const c = useColors()
   const { zone } = useAuth()
+  // A day picked by hand counts only on the day it was picked: left open overnight, the calendar
+  // moves on to the new today (it showed yesterday - bug fix 2026-12-26). useNow re-renders it.
+  useNow()
   const today = todayKey(zone.timeZone)
   // Month only (user's call, 2026-11-09): a single day is the Today screen.
   const view = 'month' as CalendarView
-  const [selected, setSelected] = useState(today)
+  const [picked, setPicked] = useState<{ day: string; on: string } | null>(null)
+  const selected = picked?.on === today ? picked.day : today
+  const setSelected = (day: string) => setPicked({ day, on: today })
+  // Tapping the Calendar tab opens it on today (the web's does); back from an item keeps the picked day.
+  const navigation = useNavigation()
+  useEffect(() => navigation.addListener('tabPress' as never, () => setPicked(null)), [navigation])
   const days = visibleDays(view, selected)
 
   const { data, error } = useQuery({

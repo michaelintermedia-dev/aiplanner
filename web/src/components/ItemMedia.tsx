@@ -20,6 +20,7 @@ import {
 } from 'react-icons/io5'
 import { ZoomView } from './ZoomView'
 import { createPortal } from 'react-dom'
+import { useLocation, useNavigate } from 'react-router'
 import { api } from '../api/endpoints'
 import { saveBlob, shrinkImage, useAttachments, usePictureUrl, type PendingMedia, shareAttachment, shareAttachments } from '../lib/media'
 import { useIsPhone } from '../lib/useIsPhone'
@@ -38,6 +39,46 @@ function PressButton({ onLongPress, ...props }: ComponentProps<'button'> & { onL
 }
 
 /**
+ * Selecting is a step in the browser's history, so Back (the browser's, the phone's, the header
+ * arrow) ends it first and only then leaves the item (2026-12-26). `picked`: null = not selecting.
+ */
+function useMediaSelection() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  // This page's own mark: after a reload or Edit it's not selecting any more.
+  const [mark] = useState(() => crypto.randomUUID())
+  const [ids, setIds] = useState<string[]>([])
+  const selecting = (location.state as { selectMedia?: string } | null)?.selectMedia === mark
+  // Still in there? (Sharing can finish after Back; going back twice would leave the item.)
+  const live = useRef(false)
+  useEffect(() => {
+    live.current = selecting
+  }, [selecting])
+  const start = (first: string[]) => {
+    setIds(first)
+    navigate(location.pathname + location.search, { state: { ...(location.state as object | null), selectMedia: mark } })
+  }
+  const stop = () => {
+    if (!live.current) return
+    live.current = false
+    navigate(-1)
+  }
+  useEffect(() => {
+    if (!selecting) return
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && stop()
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+  // Unticking the last one ends it too.
+  const toggle = (id: string) => {
+    const next = ids.includes(id) ? ids.filter((x) => x !== id) : [...ids, id]
+    if (next.length) setIds(next)
+    else stop()
+  }
+  return { picked: selecting ? ids : null, start, stop, toggle }
+}
+
+/**
  * The item's photos and documents, on its page (nothing when it has none). Select (2 or more)
  * picks several to share at once (user's request, 2026-11-09; same as the app); a long press on
  * one starts selecting with it (2026-12-26).
@@ -45,22 +86,24 @@ function PressButton({ onLongPress, ...props }: ComponentProps<'button'> & { onL
 export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) {
   const { data } = useAttachments(itemType, id)
   const [open, setOpen] = useState<number | null>(null)
-  // null = not selecting; otherwise the picked attachment ids.
-  const [picked, setPicked] = useState<string[] | null>(null)
+  const { picked, start, stop, toggle } = useMediaSelection()
   const [sharing, setSharing] = useState(false)
   const [failed, setFailed] = useState(false)
   if (!data?.length) return null
   const { images, files } = splitMedia(data)
-  const toggle = (aid: string) => setPicked((p) => (p ? (p.includes(aid) ? p.filter((x) => x !== aid) : [...p, aid]) : p))
+  const begin = (first: string[]) => {
+    setFailed(false)
+    start(first)
+  }
   // Always set while there's something to select: it also keeps the browser's own long-press menu away.
-  const longPress = (aid: string) => (data.length < 2 ? undefined : () => (picked ? toggle(aid) : setPicked([aid])))
+  const longPress = (aid: string) => (data.length < 2 ? undefined : () => (picked ? toggle(aid) : begin([aid])))
   const share = async () => {
     if (!picked?.length) return
     setSharing(true)
     setFailed(false)
     try {
       await shareAttachments(data.filter((a) => picked.includes(a.id)))
-      setPicked(null)
+      stop()
     } catch {
       setFailed(true) // stay in Select, to try again
     } finally {
@@ -75,7 +118,7 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
           <IoImagesOutline aria-hidden /> {t('media.title')}
         </h2>
         {data.length > 1 && !picked && (
-          <button type="button" className="link" onClick={() => setPicked([])}>
+          <button type="button" className="link" onClick={() => begin([])}>
             {t('select.start')}
           </button>
         )}
@@ -104,7 +147,7 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
       {picked && (
         <div className="media-select-bar" role="toolbar" aria-label={t('select.bar')}>
           <span>{t('select.count', { count: picked.length })}</span>
-          <button type="button" className="link" onClick={() => (setPicked(null), setFailed(false))}>
+          <button type="button" className="link" onClick={stop}>
             {t('common.cancel')}
           </button>
           <button type="button" className="primary" disabled={!picked.length || sharing} onClick={() => void share()}>
@@ -112,7 +155,7 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
           </button>
         </div>
       )}
-      {failed && (
+      {picked && failed && (
         <p className="error" role="alert">
           {t('common.error')}
         </p>

@@ -3,8 +3,9 @@ import { t } from '@shared/i18n'
 import { formatSize, splitMedia } from '@shared/media'
 import type { Attachment, ItemType } from '@shared/types'
 import { Image } from 'expo-image'
-import { useCallback, useState, type ReactNode } from 'react'
-import { ActivityIndicator, FlatList, I18nManager, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
+import { useFocusEffect, useNavigation } from 'expo-router'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { ActivityIndicator, BackHandler, FlatList, I18nManager, Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from 'react-native'
 import { GestureHandlerRootView } from 'react-native-gesture-handler'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { attachmentSource, openAttachment, pickDocuments, pickPhotos, shareAttachments, useAttachments, type Picked, type PendingMedia } from '@/lib/media'
@@ -57,9 +58,38 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
   const [picked, setPicked] = useState<string[] | null>(null)
   const [sharing, setSharing] = useState(false)
   const [failed, setFailed] = useState(false)
+  const selecting = picked !== null
+  const stop = useCallback(() => {
+    setPicked(null)
+    setFailed(false)
+  }, [])
+  // Back ends selecting first, only then leaves the item (user's report, 2026-12-26): Android's back...
+  useFocusEffect(
+    useCallback(() => {
+      if (!selecting) return
+      const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+        stop()
+        return true
+      })
+      return () => sub.remove()
+    }, [selecting, stop]),
+  )
+  // ...and the header's arrow, an X meanwhile.
+  const navigation = useNavigation()
+  useEffect(() => {
+    if (!selecting) return
+    navigation.setOptions({ headerLeft: () => <StopSelecting onPress={stop} />, gestureEnabled: false } as object)
+    return () => navigation.setOptions({ headerLeft: undefined, gestureEnabled: true } as object)
+  }, [selecting, stop, navigation])
   if (!data?.length) return null
   const { images, files } = splitMedia(data)
-  const toggle = (aid: string) => setPicked((p) => (p ? (p.includes(aid) ? p.filter((x) => x !== aid) : [...p, aid]) : p))
+  // Unticking the last one ends it too.
+  const toggle = (aid: string) =>
+    setPicked((p) => {
+      if (!p) return p
+      const next = p.includes(aid) ? p.filter((x) => x !== aid) : [...p, aid]
+      return next.length ? next : null
+    })
   // Set while selecting too: a Pressable whose onLongPress is gone takes the finger lifting as a tap (see FeedRow).
   const longPress = (aid: string) => (data.length < 2 ? undefined : () => (picked ? toggle(aid) : setPicked([aid])))
   const share = async () => {
@@ -68,7 +98,7 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
     setFailed(false)
     try {
       await shareAttachments(data.filter((a) => picked.includes(a.id)))
-      setPicked(null)
+      stop()
     } catch {
       setFailed(true) // stay in Select, to try again (closing the share sheet isn't an error)
     } finally {
@@ -138,7 +168,7 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
       {picked && (
         <View style={styles.selectBar}>
           <Text style={{ color: c.text, fontWeight: '600', flex: 1 }}>{t('select.count', { count: picked.length })}</Text>
-          <Pressable onPress={() => (setPicked(null), setFailed(false))} hitSlop={8} accessibilityRole="button">
+          <Pressable onPress={stop} hitSlop={8} accessibilityRole="button">
             <Text style={{ color: c.muted }}>{t('common.cancel')}</Text>
           </Pressable>
           <Pressable
@@ -151,9 +181,19 @@ export function ItemMedia({ itemType, id }: { itemType: ItemType; id: string }) 
           </Pressable>
         </View>
       )}
-      {failed && <Text style={{ color: c.danger }}>{t('common.error')}</Text>}
+      {picked && failed && <Text style={{ color: c.danger }}>{t('common.error')}</Text>}
       <Viewer images={images} index={open} onClose={() => setOpen(null)} />
     </View>
+  )
+}
+
+/** In the header while selecting, instead of the back arrow. */
+function StopSelecting({ onPress }: { onPress: () => void }) {
+  const c = useColors()
+  return (
+    <Pressable onPress={onPress} hitSlop={12} style={{ paddingEnd: 24 }} accessibilityRole="button" accessibilityLabel={t('select.stop')}>
+      <Ionicons name="close" size={24} color={c.text} />
+    </Pressable>
   )
 }
 

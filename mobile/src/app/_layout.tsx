@@ -13,6 +13,7 @@ import { useAuth } from '@/auth/useAuth'
 import { AuthScreen } from '@/components/AuthScreen'
 import { CaptureDock } from '@/components/CaptureDock'
 import { ShareIntake } from '@/components/ShareIntake'
+import { catchMissedRecordLink } from '@/lib/recordLink'
 import { applyLayoutDirection } from '@/lib/layoutDirection'
 import { useNotifications } from '@/lib/useNotifications'
 import { useColors } from '@/theme'
@@ -94,6 +95,7 @@ function SignedIn() {
   useNotifications()
   useAccountAppearance()
   useAccountFirstDayOfWeek()
+  useEffect(() => void catchMissedRecordLink(), [])
 
   return (
     <CaptureDock>

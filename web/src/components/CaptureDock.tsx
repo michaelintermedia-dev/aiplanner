@@ -223,7 +223,7 @@ export function CaptureDock() {
           // Like the home-screen icon's Quick recording (?record=1): the bar opens and the mic starts.
           setParams(
             (p) => {
-              p.set('record', '1')
+              p.set('record', 'hold')
               return p
             },
             { replace: true },

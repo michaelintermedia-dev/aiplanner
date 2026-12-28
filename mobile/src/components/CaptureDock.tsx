@@ -104,33 +104,31 @@ export function CaptureDock({ children }: { children: ReactNode }) {
   }
 
   const [focusSignal, setFocusSignal] = useState(0)
-  const expand = () => {
+  // Ready to type only when tapped open: a recording or a share must not bring up the keyboard.
+  const expand = (toType = false) => {
     setOpen(true)
-    setFocusSignal((n) => n + 1)
+    if (toType) setFocusSignal((n) => n + 1)
     setPanelShown(true)
     animate(true, () => setMicShown(false))
   }
 
   // Quick recording (the home-screen widget): open up if folded; the bar starts recording.
   const quick = useQuickRecording()
-  const seenQuick = useRef(0)
   useEffect(() => {
-    if (quick === seenQuick.current) return
-    seenQuick.current = quick
-    if (!open) queueMicrotask(expand)
+    if (quick && !open) queueMicrotask(() => expand())
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new request
-  }, [quick])
+  }, [quick?.id])
 
   // Something shared from another app: open up; the bar saves it.
   const shared = useSharedIn()
   useEffect(() => {
-    if (shared && !open) queueMicrotask(expand)
+    if (shared && !open) queueMicrotask(() => expand())
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new share
   }, [shared?.id])
 
   // Something started in the bar while folded: open up (same as the web).
   useEffect(() => {
-    if (engaged && !open) queueMicrotask(expand)
+    if (engaged && !open) queueMicrotask(() => expand())
     // eslint-disable-next-line react-hooks/exhaustive-deps -- when the bar becomes busy
   }, [engaged])
 
@@ -230,7 +228,7 @@ export function CaptureDock({ children }: { children: ReactNode }) {
           onLayout={(e) => (panelHeight.current = e.nativeEvent.layout.height)}
           pointerEvents={open ? 'auto' : 'none'}>
           <ScrollView style={{ maxHeight: Math.max(160, (height - bottom - insets.top) * 0.85) }} keyboardShouldPersistTaps="handled">
-            <CaptureBar onEngagedChange={setEngaged} talkSignal={quick} onFinished={finished} shared={shared} focusSignal={focusSignal} />
+            <CaptureBar onEngagedChange={setEngaged} quick={quick} onFinished={finished} shared={shared} focusSignal={focusSignal} />
           </ScrollView>
           {/* The grab handle: drag to move it up or down, swipe down to fold it away. */}
           <View style={styles.handleArea} pointerEvents="none" accessible accessibilityLabel={t('dock.handle')}>
@@ -286,7 +284,7 @@ export function CaptureDock({ children }: { children: ReactNode }) {
         visible={micShown && !hidden}
         interactive={!open}
         progress={progress}
-        onOpen={expand}
+        onOpen={() => expand(true)}
         onRest={onMicRest}
       />
     </View>
@@ -364,7 +362,7 @@ function DraggableMic({
             if (moved.current) return
             longPressed.current = true
             void Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium)
-            requestQuickRecording() // opens the toolbar and starts the mic
+            requestQuickRecording(true) // opens the toolbar and starts the mic
           }, LONG_PRESS_MS)
         },
         onPanResponderMove: (_e, g) => {

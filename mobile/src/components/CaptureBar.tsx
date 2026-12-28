@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native'
 import { capturesApi, itemsApi, settingsApi } from '@/api/endpoints'
-import { onQuickRelease } from '@/lib/quickRecord'
+import { onQuickRelease, takeQuickRecording, type QuickRequest } from '@/lib/quickRecord'
 import { useAuth } from '@/auth/useAuth'
 import { itemPath } from '@/lib/itemPath'
 import { takeShared, type SharedContent } from '@/lib/sharedIn'
@@ -73,7 +73,7 @@ function continueForm({ target, onResult, itemState }: ContinueFrom) {
 export function CaptureBar({
   continueFrom,
   onEngagedChange,
-  talkSignal: quickSignal,
+  quick,
   onFinished,
   shared,
   focusSignal,
@@ -85,8 +85,8 @@ export function CaptureBar({
   /** A capture is done - saved (what it became) or cancelled (null): the dock folds into its bubble. */
   onFinished?: (saved: SavedNotice | null) => void
   continueFrom?: ContinueFrom
-  /** Each new value starts recording ("Quick recording" from the home-screen widget). */
-  talkSignal?: number
+  /** Starts recording: "Quick recording" from the home-screen widget, or holding the bubble. */
+  quick?: QuickRequest | null
   /** True while recording, processing or reviewing - the dock mustn't hide it then. */
   onEngagedChange?: (engaged: boolean) => void
 } = {}) {
@@ -263,10 +263,12 @@ export function CaptureBar({
   }
 
   // The floating mic tapped on the item's page, or Quick recording: start (or go on) recording here.
-  const talkSignal = continueFrom?.talkSignal ?? quickSignal ?? 0
+  const talkSignal = continueFrom?.talkSignal ?? quick?.id ?? 0
   useEffect(() => {
+    // Taken even when the bar is busy: a request never waits around to start the mic later.
+    if (!continueFrom && quick && !takeQuickRecording(quick)) return
     if (!talkSignal || recorder.state === 'recording' || busy !== null) return
-    if (!continueFrom && quickSignal) {
+    if (!continueFrom && quick?.held) {
       // Started by holding the bubble: letting go saves it (after a moment to keep talking).
       setHeld(true)
       setQuickSession(true)

@@ -679,8 +679,13 @@ Local dev notes:
   - **Quick recording**: Android home-screen widget `QuickRecord`
     (react-native-android-widget, `src/widgets/`, registered in
     `mobile/index.ts` - the app's entry, not expo-router/entry) opens
-    `aiplanner://record?t=<ticket>` -> `app/record.tsx` -> `lib/quickRecord` signal -> the
-    dock unfolds and its CaptureBar starts recording (`talkSignal`). The ticket
+    `aiplanner://record?t=<ticket>` -> `app/+native-intent.ts` -> `lib/recordLink` ->
+    `lib/quickRecord` signal -> the dock unfolds and its CaptureBar starts recording. The link is
+    not a screen (since 2026-12-29; the old empty `record` screen could stay on top - only
+    wallpaper): it records over whatever is open. A request is taken once (`takeQuickRecording`)
+    and dropped after a minute, so the mic never starts by itself later; "Let go to save" only
+    when the bubble is held (web `?record=hold`). `plugins/withRecordLink.js` keeps the link
+    when Android had dropped the app from memory (`catchMissedRecordLink`). QA: tools/qa/quick-record.cjs. The ticket
     (`widgets/recordTicket.ts`, a file) is one-time: Android can replay the
     widget's link when the app is later opened from its icon, and a used ticket
     then only opens the app (bug fix, 2026-10-17); the widget is redrawn with a

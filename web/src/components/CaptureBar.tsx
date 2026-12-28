@@ -293,9 +293,10 @@ export function CaptureBar({
   }
 
   // The mic shortcut on an item's page: recording starts as the form opens (once - not again on a re-render).
-  // "Quick recording" (the home-screen icon's shortcut, ?record=1): the main bar starts at once.
+  // "Quick recording" (the home-screen icon's shortcut, ?record=1; ?record=hold = holding the dock's bubble): the main bar starts at once.
   const [params, setParams] = useSearchParams()
-  const quick = !continueFrom && params.get('record') === '1'
+  const quickParam = continueFrom ? null : params.get('record')
+  const quick = quickParam === '1' || quickParam === 'hold'
   const autoStarted = useRef(false)
   useEffect(() => {
     // Quick recording can come again (a long press on the dock's bubble): ready for the next one.
@@ -311,7 +312,7 @@ export function CaptureBar({
         { replace: true },
       )
     }
-    if (quick) {
+    if (quickParam === 'hold') {
       // Started by holding the bubble: letting go saves it (after a moment to keep talking).
       setHeld(true)
       setQuickSession(true)
